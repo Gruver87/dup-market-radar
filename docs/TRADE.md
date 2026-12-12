@@ -68,9 +68,9 @@ Open bags are monitored every cycle via KuCoin **mark** (even when the symbol le
 
 Sell priority: `stop_loss` → `max_hold_sec` → **trailing** → hard `take_profit` → **ROI ladder** → `sell_setups` (fade-watch, skipped when `|move| < fade_min_abs_bps`).
 
-Live-money defaults (practice pin — **no profit guarantee**): stop 10%, TP 8%, trail arm +3% / pull −2%, fade min **2.5%**, ROI 4%→2%→1%→0 by hold time, max hold 4h, cycle 45s, `min_score` 45, no `long` setup, ~12 USDT max buy.
+Live-money defaults (practice pin — **no profit guarantee**): hard stop **3%** from entry; trail arm at breakeven / pull **−5% from peak** (riders can hold large winners); **TP / ROI / fade / max-hold OFF** so fixed % does not cut a runner. Cycle 45s, `min_score` 45, no `long` setup, ~12 USDT max buy.
 
-Also: daily / per-cycle buy&sell caps **0=unlimited** (measurement); anti-chase if `change_bps_1h ≥ 400`; PnL **net of** `fee_bps_per_side` (10); after **3** losing sells pause new buys 1h (exits continue). Same-symbol **re-entry bans**: 3h after stop, 45m after fade, 20m after other loss. `max_open_positions` still caps concurrent bags. Stop width **not** widened after chop analysis.
+Also: daily / per-cycle buy&sell caps **0=unlimited** (measurement); anti-chase if `change_bps_1h ≥ 400`; **realized PnL only on exchange fill** (`pnl_basis=exchange_fill`; mark/dry = estimate only — no double `fee_bps` on fills); daily realized-loss brake **5 USDT**; after **3** losing sells pause new buys 1h (exits continue). Same-symbol **re-entry bans**: 3h after stop, 45m after fade, 20m after other loss. `max_open_positions` still caps concurrent bags.
 
 ## Outside-top Telegram stops + fade
 

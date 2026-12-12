@@ -34,7 +34,7 @@ Dashboard: `localStorage.setItem("radar_api_key", "<RADAR_API_KEY>")`.
 Confirm Watchlist `ok=true` and `mtf_ensure_ok=true`, **then** Автоисполнение ON (spot/memes/listings only). Status must show **ARMED**.
 
 Overlay: `config/live_money.yaml` via `RADAR_PROFILE=live-money`  
-(`deployment_mode=prod`, `dry_run=false`, size/position caps, Auto-execute still OFF until you enable).
+(`deployment_mode=prod`, committed **`dry_run: true`** fail-closed; operator flips to `false` after this checklist + `go_live_money.ps1`. Size/position caps; Auto-execute still OFF until you enable).
 
 ## Before `dry_run: false` (manual checklist)
 

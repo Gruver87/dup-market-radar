@@ -25,7 +25,7 @@ Env overlays:
 - `RADAR_SECRET_BACKEND=env|file`
 - `RADAR_NATIVE_PREFER` / `RADAR_NATIVE_FAIL_CLOSED`
 - `RADAR_PROFILE=light` — merge `config/light.yaml` onto default
-- `RADAR_PROFILE=live-money` — merge `config/live_money.yaml` (prod + dry_run false; futures still blocked)
+- `RADAR_PROFILE=live-money` — merge `config/live_money.yaml` (prod + **committed** `dry_run: true`; operator flips to `false` after `go_live_money.ps1`; futures still blocked)
 - `RADAR_CONFIG` / `RADAR_CONFIG_PATH` — full alternate YAML (skips named overlays)
 - `RADAR_LOG_JSON=1` — structured JSON logs
 

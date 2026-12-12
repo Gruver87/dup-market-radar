@@ -26,7 +26,8 @@ def test_live_money_overlay_spot_only_small_size(monkeypatch):
     assert cfg.get("_radar_profile") == "live-money"
     assert str(cfg.get("deployment_mode")).lower() == "prod"
     auto = cfg.get("auto_trade") or {}
-    assert auto.get("dry_run") is False
+    # Committed overlay stays fail-closed; operator flips dry_run after go_live_money.
+    assert auto.get("dry_run") is True
     assert auto.get("enabled_default") is False
     sectors = list(auto.get("allowed_sectors") or [])
     assert "spot_alts" in sectors
@@ -35,24 +36,25 @@ def test_live_money_overlay_spot_only_small_size(monkeypatch):
     assert int(auto.get("max_open_positions") or 0) == 4
     assert int(auto.get("max_daily_buys") or 0) == 0  # unlimited for measurement
     assert int(auto.get("max_daily_notional_usdt_micros") or 0) == 0
+    assert int(auto.get("max_daily_realized_loss_usdt_micros") or 0) == 5_000_000
     assert int(auto.get("max_buys_per_cycle") or 0) == 0
     assert int(auto.get("max_sells_per_cycle") or 0) == 0
     assert int(auto.get("min_score_centi") or 0) == 4500
     assert int(auto.get("fee_bps_per_side") or 0) == 10
     assert int(auto.get("loss_streak_pause_buys") or 0) == 3
-    assert int(auto.get("trailing_stop_bps") or 0) == 200
-    assert int(auto.get("trailing_offset_bps") or 0) == 300
-    assert int(auto.get("fade_min_abs_bps") or 0) == 250
-    assert int(auto.get("max_hold_sec") or 0) == 14400
+    assert int(auto.get("trailing_stop_bps") or 0) == 500
+    assert int(auto.get("trailing_offset_bps") or 0) == 0
+    assert int(auto.get("max_hold_sec") or 0) == 0
+    assert int(auto.get("take_profit_bps") or 0) == 0
     assert int(auto.get("quote_usdt_micros_per_buy") or 0) == 12_000_000
     assert int(auto.get("signal_cooldown_sec") or 0) == 900
     assert int(auto.get("max_chase_change_bps_1h") or 0) == 400
     assert int(auto.get("reentry_after_stop_sec") or 0) == 10_800
     assert int(auto.get("reentry_after_fade_sec") or 0) == 2700
     assert int(auto.get("reentry_after_loss_sec") or 0) == 1200
-    assert int(auto.get("stop_loss_bps") or 0) == 1000
-    ladder = auto.get("roi_ladder") or []
-    assert isinstance(ladder, list) and len(ladder) >= 4
+    assert int(auto.get("stop_loss_bps") or 0) == 300
+    assert list(auto.get("roi_ladder") or []) == []
+    assert list(auto.get("sell_setups") or []) == []
     setups = list(auto.get("buy_setups") or [])
     assert "buy-watch" in setups
     assert "long" not in setups

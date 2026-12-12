@@ -66,8 +66,14 @@ def main() -> int:
     need(ROOT / "scripts" / "go_live_money.ps1", "GO_LIVE_MONEY", "go_live_money_script")
     need(ROOT / "scripts" / "go_live_money.ps1", "Status", "go_live_money_status")
     need(ROOT / "docs" / "LIVE_MONEY.md", "-Status", "live_money_status_doc")
-    need(ROOT / "config" / "live_money.yaml", "dry_run: false", "live_money_overlay")
+    # Committed overlay stays fail-closed dry_run:true; operator flips to false after gate.
+    need(ROOT / "config" / "live_money.yaml", "dry_run: true", "live_money_overlay_fail_closed")
     need(ROOT / "config" / "live_money.yaml", "spot_alts", "live_money_spot_only")
+    need(
+        ROOT / "config" / "live_money.yaml",
+        "max_daily_realized_loss_usdt_micros",
+        "live_money_loss_brake",
+    )
     need(ROOT / "docs" / "grafana" / "prometheus-scrape.yml", "metrics_path", "grafana_scrape")
     need(ROOT / "docs" / "grafana" / "radar-ops.json", "dup-radar-ops", "grafana_dashboard")
     need(ROOT / "docs" / "PWA.md", "remote panel", "pwa_doc")

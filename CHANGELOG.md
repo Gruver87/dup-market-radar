@@ -1,5 +1,24 @@
 # Changelog - DUP Market Radar
 
+## 0.2.116
+
+- **Honesty P0 (Qwen peer audit + principal verify):** sell `realized_pnl_*` only on `pnl_basis=exchange_fill`; mark/dry → `unrealized_estimate_*` (no double `fee_bps` on fills)
+- Buy entry: `entry_basis=fill_vwap` from dealFunds/base after reconcile (else `board_estimate`)
+- Live-money: `max_daily_realized_loss_usdt_micros` risk brake (exits continue); `decision_log.jsonl` for buy refuse/pass
+- `radar_gate`: committed `live_money.yaml` must stay `dry_run: true` (operator arms separately)
+- Version sync: package / `__version__` / native / KuCoin UA `0.2.116`
+- Docs: `PROFILES.md` live-money dry_run honesty
+- Soak / 48h: **not** claimed this pin
+
+## 0.2.115
+
+- Live-money exit pin: hard stop **−3%** from entry; trail **−5% from peak** (arm at breakeven)
+- Trail allows `trailing_offset_bps: 0` (was requiring offset > 0)
+- Live-money: TP / ROI / fade / max-hold **off** so fixed % does not cut runners
+- Measurement window **reset** (operator override of prior freeze)
+- Package / `__version__` `0.2.115`
+- Soak / 48h: **not** claimed this pin
+
 ## 0.2.114
 
 - Live-money: same-symbol **re-entry bans** after stop (3h) / fade (45m) / other loss (20m)

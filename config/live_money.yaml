@@ -22,7 +22,7 @@ api:
   max_order_quote_usdt_micros: 500000000   # 500 USDT
 
 auto_trade:
-  dry_run: false
+  dry_run: true                           # paper cycle only (operator 2026-11-25); flip to false only after go_live_money gate
   enabled_default: false                  # operator must flip Автоисполнение ON after dry cycle
   sizing_mode: shared_pool                # one free-USDT pool; buy best eligible across sectors
   quote_usdt_micros_per_buy: 12000000     # max ~12 USDT per buy (smaller after chop analysis)
@@ -32,33 +32,29 @@ auto_trade:
   max_sells_per_cycle: 0                  # 0=unlimited this cycle
   max_daily_buys: 0                       # 0=unlimited daily buys
   max_daily_notional_usdt_micros: 0       # 0=unlimited daily notional
+  max_daily_realized_loss_usdt_micros: 5000000  # 5 USDT daily realized loss → pause buys
+  risk_brake_pause_sec: 86400             # 24h pause after loss brake (exits still run)
   signal_cooldown_sec: 900                # 15m same symbol+side
   cycle_sec: 45                           # tighter watch on open bags
   min_score_centi: 4500                   # 45.00 — stricter entries
   max_chase_change_bps_1h: 400            # skip buy if already +4% in 1h (no chase)
-  fee_bps_per_side: 10                    # ~0.10% KuCoin taker; PnL net of round-trip
+  fee_bps_per_side: 10                    # modeled estimate only; fill PnL does not double-fee
   loss_streak_pause_buys: 3               # after 3 losing sells → pause new buys
   loss_streak_pause_sec: 3600             # pause 1h (exits still run)
   # Same-symbol revenge re-entry bans (analysis: IDOL/PIEVERSE/EVAA/AKE churn)
   reentry_after_stop_sec: 10800           # 3h after stop_loss
   reentry_after_fade_sec: 2700            # 45m after fade sell
   reentry_after_loss_sec: 1200            # 20m after other losing sell
-  stop_loss_bps: 1000                     # 10% hard stop (not widened)
-  take_profit_bps: 800                    # 8% hard TP (backup)
-  # Freqtrade-style exits (learn from chop / fee drag — no profit guarantee)
-  trailing_offset_bps: 300                # arm trail after +3%
-  trailing_stop_bps: 200                  # sell on −2% from peak once armed
-  fade_min_abs_bps: 250                   # ignore fade if |move| < 2.5% (fee+noise)
-  max_hold_sec: 14400                     # 4h force exit
-  roi_ladder:                             # time-decay profit targets
-    - after_sec: 0
-      min_rise_bps: 400                   # +4% anytime
-    - after_sec: 1800
-      min_rise_bps: 200                   # +2% after 30m
-    - after_sec: 5400
-      min_rise_bps: 100                   # +1% after 90m
-    - after_sec: 10800
-      min_rise_bps: 0                     # breakeven after 3h
+  # Exit pin (operator): hard stop −3% from entry; trail −5% from peak.
+  # TP / ROI / fade OFF so winners can ride (trail owns the top). No profit claim.
+  stop_loss_bps: 300                      # 3% hard stop from entry
+  take_profit_bps: 0                      # off — do not cap winners at fixed %
+  trailing_offset_bps: 0                  # arm trail at breakeven (mark >= entry)
+  trailing_stop_bps: 500                  # sell on −5% pull from peak
+  fade_min_abs_bps: 250                   # unused while sell_setups empty
+  max_hold_sec: 0                         # off — do not force-exit riders
+  roi_ladder: []                          # off — trail owns profit-taking
+  sell_setups: []                         # no fade-watch undercut of trail
   exec_venues:
     - kucoin
   require_no_risk_flags: true

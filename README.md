@@ -6,7 +6,7 @@
 
 # DUP Market Radar
 
-**Version:** 0.2.110 · **Org:** [DUP Labs](https://github.com/Gruver87) · **Author:** Uladzimir Dabranski
+**Version:** 0.2.116 · **Org:** [DUP Labs](https://github.com/Gruver87) · **Author:** Uladzimir Dabranski
 
 [![ci](https://github.com/Gruver87/dup-market-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Gruver87/dup-market-radar/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/Gruver87/dup-market-radar?display_name=tag)](https://github.com/Gruver87/dup-market-radar/releases)

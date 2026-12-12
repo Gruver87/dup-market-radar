@@ -155,6 +155,15 @@ def build_daily_report(
         cost = int((lot or {}).get("cost") or ev.get("cost_usdt_micros") or 0)
         sell_q = pr
         pnl: Optional[int] = None
+        pnl_basis = str(ev.get("pnl_basis") or "")
+        # estimated_mark / unknown must not paint W/L — only exchange_fill realized.
+        if pnl_basis in ("estimated_mark", "unknown"):
+            if sell_q > 0:
+                b["sell_usdt_micros"] += sell_q
+            b["unknown_pnl_exits"] += 1
+            if lots[sym] and qty > 0:
+                _take_lot(lots[sym], qty)
+            continue
         if ev.get("realized_pnl_usdt_micros") is not None:
             try:
                 pnl = int(ev["realized_pnl_usdt_micros"])

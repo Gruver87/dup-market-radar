@@ -46,8 +46,15 @@ logger = logging.getLogger("radar.trade.auto")
 STATE_PATH = ROOT / "data" / "auto_trade_state.json"
 POS_PATH = ROOT / "data" / "auto_positions.json"
 LOG_PATH = ROOT / "data" / "auto_trade_log.jsonl"
+DECISION_LOG_PATH = ROOT / "data" / "decision_log.jsonl"
 
 FUTURES_BLOCK = frozenset({"futures", "futures_long", "futures_short"})
+# Sell proceeds with no exchange fill — estimate only, never realized_*.
+_PNL_ESTIMATED = "estimated_mark"
+_PNL_EXCHANGE_FILL = "exchange_fill"
+_PNL_UNKNOWN = "unknown"
+_ENTRY_BOARD = "board_estimate"
+_ENTRY_FILL = "fill_vwap"
 
 
 def _hard_risk_flags(flags: set[str], soft: set[str]) -> set[str]:
@@ -252,6 +259,12 @@ class AutoTradeEngine:
                     cfg.get("loss_streak_pause_buys") or 0
                 ),
                 "pause_buys_until": int(self._state.get("pause_buys_until") or 0),
+                "risk_brake": dict(self._state.get("risk_brake") or {})
+                if isinstance(self._state.get("risk_brake"), dict)
+                else {},
+                "max_daily_realized_loss_usdt_micros": int(
+                    cfg.get("max_daily_realized_loss_usdt_micros") or 0
+                ),
                 "reentry_after_stop_sec": int(
                     cfg.get("reentry_after_stop_sec") or 0
                 ),
@@ -952,21 +965,20 @@ class AutoTradeEngine:
                 **result,
                 "source": "auto",
                 "entry_price_i": pos.get("entry_price_i"),
+                "entry_basis": pos.get("entry_basis"),
                 "base_size_i": int(result.get("base_size_i") or size_i),
                 "cost_usdt_micros": cost_m if cost_m > 0 else None,
             }
             if proceeds_m > 0:
                 sell_ev["quote_usdt_micros"] = proceeds_m
-            if (
-                cost_m > 0
-                and proceeds_m > 0
-                and result.get("ok")
-                and not result.get("skipped")
-            ):
-                gross, fee_m, net = self._pnl_after_fees(cost_m, proceeds_m, cfg)
-                sell_ev["realized_pnl_gross_usdt_micros"] = gross
-                sell_ev["fee_usdt_micros"] = fee_m
-                sell_ev["realized_pnl_usdt_micros"] = net
+            self._attach_sell_pnl(
+                sell_ev,
+                cost_m=cost_m,
+                proceeds_m=proceeds_m,
+                result=result,
+                cfg=cfg,
+                dry=dry,
+            )
             if not sell_ev.get("exit_price_i") and mark_i > 0:
                 sell_ev["exit_price_i"] = mark_i
             self._emit_action(sell_ev)
@@ -981,12 +993,10 @@ class AutoTradeEngine:
                     positions = dict(self._positions)
                     if equal_sleeves and sector and credit > 0:
                         self._credit_sleeve_locked(sector, credit)
-                    pnl_net = sell_ev.get("realized_pnl_usdt_micros")
-                    if isinstance(pnl_net, int):
-                        self._note_sell_pnl_locked(pnl_net, cfg)
-                    else:
-                        pnl_net = None
-                    self._note_symbol_reentry_locked(sym, reason, pnl_net, cfg)
+                    pnl_rail = self._pnl_for_rails(sell_ev)
+                    if isinstance(pnl_rail, int):
+                        self._note_sell_pnl_locked(pnl_rail, cfg, sell_ev=sell_ev)
+                    self._note_symbol_reentry_locked(sym, reason, pnl_rail, cfg)
                     self._record_fire_locked(sym, "sell", notional_micros=0, is_buy=False)
             else:
                 logger.warning(
@@ -1115,6 +1125,16 @@ class AutoTradeEngine:
                         "message": gate_msg,
                     }
                 )
+                self._log_decision(
+                    {
+                        "symbol": sym,
+                        "sector": sector,
+                        "side": "buy",
+                        "gate": "refused",
+                        "reason": gate_msg,
+                        "score_centi": int(row.get("score_centi") or 0),
+                    }
+                )
                 continue
             last = self._exec_buy(sym, quote_micros, price_i, sector, dry)
             actions.append(last)
@@ -1146,6 +1166,20 @@ class AutoTradeEngine:
                             fill.get("message"),
                         )
                         size_basis = "estimated_fee_adjusted_unreconciled"
+                entry_i = int(price_i)
+                entry_basis = _ENTRY_BOARD
+                if (
+                    size_i > 0
+                    and spent > 0
+                    and (
+                        size_basis == "kucoin_fill"
+                        or str(size_basis).startswith("kucoin_fill")
+                    )
+                ):
+                    vwap = self._fill_entry_price_i(spent, size_i)
+                    if vwap > 0:
+                        entry_i = vwap
+                        entry_basis = _ENTRY_FILL
                 with self._lock:
                     if equal_sleeves and sector:
                         if not self._debit_sleeve_locked(sector, spent):
@@ -1159,7 +1193,8 @@ class AutoTradeEngine:
                         self._save_state()
                     pos: Dict[str, Any] = {
                         "symbol": sym,
-                        "entry_price_i": price_i,
+                        "entry_price_i": entry_i,
+                        "entry_basis": entry_basis,
                         "quote_usdt_micros": spent,
                         "base_size_i": size_i,
                         "size_basis": size_basis,
@@ -1183,9 +1218,22 @@ class AutoTradeEngine:
                 buys += 1
                 last["base_size_i"] = size_i
                 last["size_basis"] = size_basis
-                last["entry_price_i"] = price_i
+                last["entry_price_i"] = entry_i
+                last["entry_basis"] = entry_basis
                 last["quote_usdt_micros"] = spent
                 self._emit_action({**last, "source": "auto"})
+                self._log_decision(
+                    {
+                        "symbol": sym,
+                        "sector": sector,
+                        "side": "buy",
+                        "gate": "passed",
+                        "entry_basis": entry_basis,
+                        "entry_price_i": entry_i,
+                        "quote_usdt_micros": spent,
+                        "size_basis": size_basis,
+                    }
+                )
 
         with self._lock:
             open_n = len(self._positions)
@@ -1286,17 +1334,21 @@ class AutoTradeEngine:
                 **result,
                 "source": "auto",
                 "entry_price_i": pos.get("entry_price_i"),
+                "entry_basis": pos.get("entry_basis"),
                 "exit_price_i": int(price_i),
                 "base_size_i": int(result.get("base_size_i") or size_i),
                 "cost_usdt_micros": cost_m if cost_m > 0 else None,
             }
             if proceeds_m > 0:
                 sell_ev["quote_usdt_micros"] = proceeds_m
-            if cost_m > 0 and proceeds_m > 0 and result.get("ok"):
-                gross, fee_m, net = self._pnl_after_fees(cost_m, proceeds_m, cfg)
-                sell_ev["realized_pnl_gross_usdt_micros"] = gross
-                sell_ev["fee_usdt_micros"] = fee_m
-                sell_ev["realized_pnl_usdt_micros"] = net
+            self._attach_sell_pnl(
+                sell_ev,
+                cost_m=cost_m,
+                proceeds_m=proceeds_m,
+                result=result,
+                cfg=cfg,
+                dry=dry,
+            )
             self._emit_action(sell_ev)
             sells += 1
             if result.get("ok"):
@@ -1313,12 +1365,10 @@ class AutoTradeEngine:
                     positions = dict(self._positions)
                     if self._sizing_equal(cfg) and sector and credit > 0:
                         self._credit_sleeve_locked(sector, credit)
-                    pnl_net = sell_ev.get("realized_pnl_usdt_micros")
-                    if isinstance(pnl_net, int):
-                        self._note_sell_pnl_locked(pnl_net, cfg)
-                    else:
-                        pnl_net = None
-                    self._note_symbol_reentry_locked(sym, sell_reason, pnl_net, cfg)
+                    pnl_rail = self._pnl_for_rails(sell_ev)
+                    if isinstance(pnl_rail, int):
+                        self._note_sell_pnl_locked(pnl_rail, cfg, sell_ev=sell_ev)
+                    self._note_symbol_reentry_locked(sym, sell_reason, pnl_rail, cfg)
                     self._record_fire_locked(sym, "sell", notional_micros=0, is_buy=False)
             else:
                 logger.warning(
@@ -1529,10 +1579,11 @@ class AutoTradeEngine:
 
             gain = rise_bps(entry_i, mark_i)
 
-            # Trailing: arm after offset gain; track peak; sell on pullback from peak.
+            # Trailing: arm after offset gain (0 = arm at breakeven); track peak;
+            # sell on pullback from peak — riders can hold large winners.
             trail_bps = int(trailing_stop_bps or 0)
             trail_off = int(trailing_offset_bps or 0)
-            if trail_bps > 0 and trail_off > 0:
+            if trail_bps > 0:
                 peak = int(pos.get("peak_mark_price_i") or 0)
                 armed = bool(pos.get("trailing_armed")) or gain >= trail_off
                 if armed:
@@ -1819,10 +1870,15 @@ class AutoTradeEngine:
         row: Optional[Dict[str, Any]],
         dry: bool,
     ) -> int:
-        """USDT micros returned to the sleeve after a successful sell."""
+        """USDT micros returned to the sleeve after a successful sell.
+
+        Live without fill: credit cost basis only (preserve sleeve cash; no invented
+        profit — caller must not treat this as realized PnL).
+        """
         for key in ("deal_funds_micros", "quote_usdt_micros"):
             v = result.get(key)
             if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                result["credit_basis"] = "exchange_fill"
                 return int(v)
         if dry or result.get("dry_run"):
             price_i = 0
@@ -1830,9 +1886,12 @@ class AutoTradeEngine:
                 price_i = int(row["price_i"])
             size_i = int(pos.get("base_size_i") or 0)
             if price_i > 0 and size_i > 0:
+                result["credit_basis"] = "estimated_mark"
                 return int(mul_div(size_i, price_i, PRICE_SCALE) or 0)
+            result["credit_basis"] = "cost_fallback"
             return int(pos.get("quote_usdt_micros") or 0)
         # Live without fill funds yet — fall back to cost basis (no invented profit).
+        result["credit_basis"] = "cost_fallback"
         return int(pos.get("deal_funds_micros") or pos.get("quote_usdt_micros") or 0)
 
     def _reconcile_buy_fill(
@@ -1902,6 +1961,12 @@ class AutoTradeEngine:
                         cur["deal_funds_micros"] = int(fill["deal_funds_micros"])
                     if fill.get("fee_base_i"):
                         cur["fee_base_i"] = int(fill["fee_base_i"])
+                    funds = int(cur.get("deal_funds_micros") or 0)
+                    base = int(cur.get("base_size_i") or 0)
+                    vwap = self._fill_entry_price_i(funds, base)
+                    if vwap > 0:
+                        cur["entry_price_i"] = vwap
+                        cur["entry_basis"] = _ENTRY_FILL
                     cur["reconciled_at_ms"] = int(time.time() * 1000)
                     self._save_positions_locked()
                 updated.append(
@@ -1909,6 +1974,8 @@ class AutoTradeEngine:
                         "symbol": sym,
                         "base_size_i": int(fill["base_size_i"]),
                         "size_basis": cur["size_basis"],
+                        "entry_price_i": cur.get("entry_price_i"),
+                        "entry_basis": cur.get("entry_basis"),
                     }
                 )
             else:
@@ -2013,8 +2080,14 @@ class AutoTradeEngine:
                 "buys": 0,
                 "sells": 0,
                 "buy_notional_micros": 0,
+                "realized_pnl_micros": 0,
             }
             self._state["daily"] = daily
+            # New UTC day clears sticky risk-brake reason (pause_until may still apply).
+            if isinstance(self._state.get("risk_brake"), dict):
+                self._state["risk_brake"] = {}
+        else:
+            daily.setdefault("realized_pnl_micros", 0)
         return daily
 
     def _daily_snapshot_locked(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -2051,10 +2124,30 @@ class AutoTradeEngine:
         return False, ""
 
     @staticmethod
+    def _fill_entry_price_i(deal_funds_micros: int, base_size_i: int) -> int:
+        """VWAP entry from fill: price_i = quote_micros * 1e10 / base_size_i."""
+        funds = int(deal_funds_micros or 0)
+        qty = int(base_size_i or 0)
+        if funds <= 0 or qty <= 0:
+            return 0
+        return int(mul_div(funds, 10_000_000_000, qty))
+
+    @staticmethod
+    def _pnl_basis_for_sell(result: Dict[str, Any], dry: bool) -> str:
+        if dry or result.get("dry_run"):
+            return _PNL_ESTIMATED
+        if int(result.get("deal_funds_micros") or 0) > 0:
+            return _PNL_EXCHANGE_FILL
+        basis = str(result.get("size_basis") or "")
+        if "estimated" in basis:
+            return _PNL_ESTIMATED
+        return _PNL_UNKNOWN
+
+    @staticmethod
     def _pnl_after_fees(
         cost_m: int, proceeds_m: int, cfg: Dict[str, Any]
     ) -> Tuple[int, int, int]:
-        """Gross PnL, estimated round-trip fee micros, net PnL (integer)."""
+        """Modeled fee estimate for dry/mark paths only — not for exchange fills."""
         gross = int(proceeds_m) - int(cost_m)
         fee_side = int(cfg.get("fee_bps_per_side") or 0)
         if fee_side <= 0:
@@ -2064,34 +2157,134 @@ class AutoTradeEngine:
         )
         return gross, int(fee_m), int(gross) - int(fee_m)
 
-    def _note_sell_pnl_locked(self, pnl_net: int, cfg: Dict[str, Any]) -> None:
-        """Track consecutive losing sells; pause new buys after streak (exits continue)."""
+    def _attach_sell_pnl(
+        self,
+        sell_ev: Dict[str, Any],
+        *,
+        cost_m: int,
+        proceeds_m: int,
+        result: Dict[str, Any],
+        cfg: Dict[str, Any],
+        dry: bool,
+    ) -> None:
+        """Fail-closed PnL: realized_* only on exchange fill; never double-fee fills."""
+        basis = self._pnl_basis_for_sell(result, dry)
+        sell_ev["pnl_basis"] = basis
+        if (
+            cost_m <= 0
+            or proceeds_m <= 0
+            or not result.get("ok")
+            or result.get("skipped")
+        ):
+            return
+        if basis == _PNL_EXCHANGE_FILL:
+            # dealFunds already exchange-settled; do not subtract fee_bps again.
+            gross = int(proceeds_m) - int(cost_m)
+            sell_ev["realized_pnl_gross_usdt_micros"] = gross
+            sell_ev["fee_usdt_micros"] = 0
+            sell_ev["fee_modeled"] = False
+            sell_ev["realized_pnl_usdt_micros"] = gross
+            return
+        # estimated_mark / unknown — display estimate only; never realized_*.
+        gross, fee_m, net = self._pnl_after_fees(cost_m, proceeds_m, cfg)
+        sell_ev["unrealized_estimate_pnl_usdt_micros"] = net
+        sell_ev["fee_usdt_micros"] = fee_m
+        sell_ev["fee_modeled"] = bool(int(cfg.get("fee_bps_per_side") or 0) > 0)
+        sell_ev.pop("realized_pnl_usdt_micros", None)
+        sell_ev.pop("realized_pnl_gross_usdt_micros", None)
+
+    @staticmethod
+    def _pnl_for_rails(sell_ev: Dict[str, Any]) -> Optional[int]:
+        """Rails (streak/reentry) may use estimate; risk-brake daily loss uses realized only."""
+        if isinstance(sell_ev.get("realized_pnl_usdt_micros"), int):
+            return int(sell_ev["realized_pnl_usdt_micros"])
+        if isinstance(sell_ev.get("unrealized_estimate_pnl_usdt_micros"), int):
+            return int(sell_ev["unrealized_estimate_pnl_usdt_micros"])
+        return None
+
+    def _note_sell_pnl_locked(
+        self,
+        pnl_net: int,
+        cfg: Dict[str, Any],
+        *,
+        sell_ev: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Track consecutive losing sells + daily realized-loss brake (exits continue)."""
         need = int(cfg.get("loss_streak_pause_buys") or 0)
         if pnl_net >= 0:
             self._state["loss_streak"] = 0
-            return
-        streak = int(self._state.get("loss_streak") or 0) + 1
-        self._state["loss_streak"] = streak
-        if need > 0 and streak >= need:
-            pause = int(cfg.get("loss_streak_pause_sec") or 3600)
-            until = int(time.time()) + max(60, pause)
-            self._state["pause_buys_until"] = until
-            logger.warning(
-                "loss streak=%s — pause buys until %s (%ss)",
-                streak,
-                until,
-                pause,
-            )
+        else:
+            streak = int(self._state.get("loss_streak") or 0) + 1
+            self._state["loss_streak"] = streak
+            if need > 0 and streak >= need:
+                pause = int(cfg.get("loss_streak_pause_sec") or 3600)
+                until = int(time.time()) + max(60, pause)
+                self._state["pause_buys_until"] = until
+                logger.warning(
+                    "loss streak=%s — pause buys until %s (%ss)",
+                    streak,
+                    until,
+                    pause,
+                )
+        # Daily realized-loss brake — only exchange_fill realized counts.
+        if sell_ev and sell_ev.get("pnl_basis") == _PNL_EXCHANGE_FILL:
+            if isinstance(sell_ev.get("realized_pnl_usdt_micros"), int):
+                daily = self._ensure_daily_locked()
+                daily["realized_pnl_micros"] = int(
+                    daily.get("realized_pnl_micros") or 0
+                ) + int(sell_ev["realized_pnl_usdt_micros"])
+                limit = int(cfg.get("max_daily_realized_loss_usdt_micros") or 0)
+                if limit > 0 and int(daily["realized_pnl_micros"]) <= -limit:
+                    pause = int(cfg.get("risk_brake_pause_sec") or 86400)
+                    until = int(time.time()) + max(60, pause)
+                    prev = int(self._state.get("pause_buys_until") or 0)
+                    self._state["pause_buys_until"] = max(prev, until)
+                    self._state["risk_brake"] = {
+                        "reason": "max_daily_realized_loss",
+                        "limit_usdt_micros": limit,
+                        "daily_realized_pnl_micros": int(
+                            daily["realized_pnl_micros"]
+                        ),
+                        "until": until,
+                    }
+                    logger.warning(
+                        "risk_brake daily loss %s <= -%s — pause buys until %s",
+                        daily["realized_pnl_micros"],
+                        limit,
+                        until,
+                    )
 
     def _buys_paused(self) -> Tuple[bool, str]:
         with self._lock:
             until = int(self._state.get("pause_buys_until") or 0)
+            brake = self._state.get("risk_brake")
         if until <= 0:
             return False, ""
         now = int(time.time())
         if now >= until:
             return False, ""
+        if isinstance(brake, dict) and brake.get("reason"):
+            return (
+                True,
+                f"risk_brake {brake.get('reason')} pause buys {until - now}s left",
+            )
         return True, f"loss_streak pause buys {until - now}s left"
+
+    def _log_decision(self, row: Dict[str, Any]) -> None:
+        """Append explain row — why a buy passed/refused (not a PASS grade)."""
+        payload = {
+            "at_ms": int(time.time() * 1000),
+            **row,
+        }
+        try:
+            cfg = load_config().get("auto_trade") or {}
+            max_bytes = int(cfg.get("audit_log_max_bytes") or 5_242_880)
+            keep = int(cfg.get("audit_log_keep") or 5)
+            append_jsonl(DECISION_LOG_PATH, payload, max_bytes=max_bytes, keep=keep)
+        except (OSError, AuditLogError, TypeError, ValueError) as exc:
+            logger.warning(
+                "decision_log append failed: %s", redact_exc(exc, max_len=128)
+            )
 
     def _note_symbol_reentry_locked(
         self,

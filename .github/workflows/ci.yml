@@ -9,8 +9,12 @@ on:
 jobs:
   # PROFILE: python-lab-only (RADAR_NATIVE_*=0). Native maturin job not in this workflow.
   test:
-    name: test (python-lab-only)
-    runs-on: ubuntu-latest
+    name: test python-lab (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: .

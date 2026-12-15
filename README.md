@@ -26,13 +26,11 @@ Hybrid **Python + Rust** market watchlist for crypto spot, USDT-M futures (watch
 | Auto-execute ON/OFF | Default **OFF**; armed only with keys + `dry_run=false`; kill-switch; daily/cooldown rails; fail-closed on degraded snapshots; stop-only if bags open |
 | Equal sleeves (0.2.110) | Free USDT split across spot_alts/memes/listings; buy = sleeve cash; sell credits same sleeve — **not** a profit claim |
 
-Companion to industrial L1 work ([`dup-protocol`](https://github.com/Gruver87/dup-protocol) / [`dup-protocol-experimental`](https://github.com/Gruver87/dup-protocol-experimental)) — **standalone**; not the L1 pin and not a "mainnet trading stack."
+Standalone spot cockpit — **not** the L1 pin. Futures auto **never**.
 
-**Agent skills (Cursor):** [`dup-agent-skills`](https://github.com/Gruver87/dup-agent-skills) — honest ops language, live-money gate, no futures auto, optional read-only MCP. Link into this checkout: `.\scripts\link_agent_skills.ps1` · docs: [`docs/AGENT_SKILLS.md`](docs/AGENT_SKILLS.md).
+**Agent skills (Cursor):** [`dup-agent-skills`](https://github.com/Gruver87/dup-agent-skills) · `.\scripts\link_agent_skills.ps1` · [`docs/AGENT_SKILLS.md`](docs/AGENT_SKILLS.md).
 
-**Repo:** https://github.com/Gruver87/dup-market-radar
-
-**Новичок / first open?** → [`docs/START_HERE.md`](docs/START_HERE.md) (простым языком: смотреть → ручная покупка → авто).
+**Новичок?** → [`docs/START_HERE.md`](docs/START_HERE.md).
 
 ---
 
@@ -72,22 +70,12 @@ Open [http://127.0.0.1:8787/](http://127.0.0.1:8787/) — bind is loopback by de
 Phone panel (PWA): [`docs/PWA.md`](docs/PWA.md) — install dashboard on Android; radar stays on the host.
 
 ```powershell
-# Non-soak status board (HTTP / gate / ops_ready / live blockers / scrape):
 .\scripts\ops_board.ps1
-# Ops-ready (recommended once per host before daily use):
 .\scripts\go_ready.ps1
-# Unified operator gates:
-.\scripts\verify.ps1 -Profile List      # list profiles
-.\scripts\verify.ps1 -Profile Quick     # pytest + smoke offline
-.\scripts\verify.ps1 -Profile Full      # + warm/live — still NO soak
-.\scripts\verify.ps1 -Profile Lab       # + live smoke --evidence (default)
-.\scripts\verify.ps1 -Profile PreSoak   # + native + short soak (not 48h)
-.\scripts\verify.ps1 -Profile Soak48h   # PreSoak then 48h (claim only from pack)
-# Optional metrics UI:
-docker compose -f docker-compose.observability.yml up -d   # :9090 / :3000
+.\scripts\verify.ps1 -Profile Quick
 ```
 
-Ops-ready ≠ 48h claim. Grafana green ≠ soak. Definition: [`docs/OPS_READY.md`](docs/OPS_READY.md).
+Профили verify / live-money checklist: [`docs/OPS.md`](docs/OPS.md) · [`docs/LIVE_MONEY.md`](docs/LIVE_MONEY.md) · [`docs/OPS_READY.md`](docs/OPS_READY.md).
 
 ### Docker (lab-python)
 

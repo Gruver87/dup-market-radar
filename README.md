@@ -69,6 +69,14 @@ copy .env.example .env   # fill keys only if you trade
 Open [http://127.0.0.1:8787/](http://127.0.0.1:8787/) — bind is loopback by default in Docker compose.  
 Phone panel (PWA): [`docs/PWA.md`](docs/PWA.md) — install dashboard on Android; radar stays on the host.
 
+### Dashboard Console
+
+| Русский | English |
+|---------|---------|
+| ![пульт RU](docs/console/console-ru.png) | ![console EN](docs/console/console-en.png) |
+
+How-to: [`docs/CONSOLE.md`](docs/CONSOLE.md). Not financial advice; futures never auto.
+
 ```powershell
 .\scripts\ops_board.ps1
 .\scripts\go_ready.ps1

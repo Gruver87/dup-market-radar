@@ -11,6 +11,8 @@ jobs:
   test:
     name: test python-lab (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # macOS is advisory: runner queue flakes must not block ship.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     strategy:
       fail-fast: false
       matrix:

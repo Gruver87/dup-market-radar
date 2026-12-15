@@ -41,13 +41,24 @@ GitHub Actions (both on PR + `main`):
 
 Do **not** claim “CI = full native prod” from ci-native alone (parity subset, not full suite under native).
 
-## Health
+## Health / endpoints
 
-- `/api/live` — process up  
-- `/api/ready` — warm + persist OK  
-- `/api/health` — scan / native / circuit honesty  
-- `/api/metrics` — JSON; Prometheus text at `/api/metrics/prometheus`
-- Grafana: [`grafana/README.md`](grafana/README.md) · `docker compose -f docker-compose.observability.yml up -d`
+| Path | Purpose |
+|------|---------|
+| `GET /api/live` | Liveness |
+| `GET /api/ready` | Readiness (503 if cold / persist broken) |
+| `GET /api/health` | Honest ops health |
+| `GET /api/metrics` · `/api/metrics/prometheus` | Counters |
+| `GET /api/snapshot` | Sector tops + ensure / poll / errors |
+| `GET /api/ops/bubbles` | Top-100 ~6m markets payload |
+| `GET /api/ops/worldtime` | Fixed-offset world clock (incl. Minsk) |
+| `GET /api/ops/fx` | FX convert (ECB + NBRB for BYN/RUB) |
+| `GET /api/ops/recovery` | Self-recovery supervisor status |
+| `POST /api/trade/*` | Manual / auto (API key when required) |
+| `GET /api/telegram/status` | Bot / watches / circuit |
+| `WS /ws` | Live nudge (snapshot / alert / trade) |
+
+Grafana: [`grafana/README.md`](grafana/README.md) · `docker compose -f docker-compose.observability.yml up -d`
 
 Dashboard Watchlist status line surfaces `СБОЙ ДАННЫХ`, `mtf=OK|FAIL`, and ensure fill ratios when present.
 
